@@ -1,177 +1,138 @@
+const { app } = require("electron");
+const chokidar = require("chokidar");
 const { spawn } = require("child_process");
-var cliSyncRunning = false;
-const rootCldDir = "cloudydesktop/";
-const cliMacPath = "/usr/local/bin";
-let watcher = null;
+const path = require("path");
 
-/*
-This module listens on local folder changes using chokidar.
-On local folder change it runs the CLI to perform sync.
-*/
+let watcher;
 
-// Setting Cloudinary cloud name and API key and secret
-function setEnvPath(data) {
-  process.env.CLOUDINARY_URL =
-    "cloudinary://" + data.apiKey + ":" + data.apiSecret + "@" + data.cldName;
+// This function creates the credential string in the format the CLI expects.
+const getCloudinaryUrl = (data) => {
+  return `cloudinary://${data.apiKey}:${data.apiSecret}@${data.cldName}`;
+};
 
-  if (process.platform === "darwin" && !process.env.PATH.includes(cliMacPath)){
-    process.env.PATH += (":" + cliMacPath);
-  }
+const startWatcher = (data) => {
   console.log("start watching ", data.localPath);
-  console.log("environment ", process.env.PATH);
-}
+  let localPath = data.localPath;
 
-// Running chokidar to listen on local folder changes
-function startWatcher(data) {
-  var chokidar = require("chokidar");
-  setEnvPath(data);
-  disableFolderSelection();
-  stopWatcher();
-
-  watcher = chokidar.watch(data.localPath, {
-    ignored: /[\/\\]\./,
+  watcher = chokidar.watch(localPath, {
+    ignored: /[\/\\]\./, // ignore dotfiles
     persistent: true,
-    ignoreInitial: true,
+    ignoreInitial: true, // Don't run 'add' on the initial scan
   });
 
-  function onWatcherReady() {
-    console.info(
-      "From here can you check for real changes, the initial scan has been completed."
-    );
-    runCliSync(data.localPath, data.cldPath);
-  }
-
-  // Declare the listeners of the watcher
   watcher
-    .on("add", function (path) {
-      console.log("File", path, "has been added");
-      runCliSync(data.localPath, data.cldPath);
-    })
-    .on("addDir", function (path) {
-      console.log("Directory", path, "has been added");
-      runCliSync(data.localPath, data.cldPath);
-    })
-    .on("change", function (path) {
-      console.log("File", path, "has been changed");
-      runCliSync(data.localPath, data.cldPath);
-    })
-    .on("unlink", function (path) {
-      console.log("File", path, "has been removed");
-      runCliSync(data.localPath, data.cldPath);
-    })
-    .on("unlinkDir", function (path) {
-      console.log("Directory", path, "has been removed");
-      runCliSync(data.localPath, data.cldPath);
-    })
-    .on("error", function (error) {
-      console.log("Error happened", error);
-    })
-    .on("ready", onWatcherReady)
-    .on("raw", function (event, path, details) {
-      // This event should be triggered everytime something happens.
-      console.log("Raw event info:", event, path, details);
+    .on("add", (p) => syncFile(p, "upload", data))
+    .on("change", (p) => syncFile(p, "upload", data))
+    .on("unlink", (p) => syncFile(p, "destroy", data))
+    .on("ready", () => {
+      console.log("From here can you check for real changes, the initial scan has been completed.");
+      initialSync(data); // Perform the initial, full-folder sync.
     });
-}
-
-// Stop listening on local folder changes
-function stopWatcher() {
-  if(watcher) {
-      watcher.close().then(() => {
-        console.log("stopWatcher closed");
-        stopSync(999);
-      });
-      watcher = null;
-  }
-}
-
-// Running Cloudinary CLI
-function runCliSync(localPath, cldPath) {
-  if (!cliSyncRunning) {
-    startSync();
-    const cld = spawn("cld", [
-      "sync",
-      "--push",
-      "--force",
-      "--keep-unique",
-      localPath,
-      (rootCldDir + cldPath)],
-      {shell: process.platform == 'win32'});
-
-    cld.stdout.on("data", (data) => {
-      console.log(`stdout: ${data}`);
-    });
-
-    cld.stderr.on("data", (data) => {
-      console.log(`stderr: ${data}`);
-    });
-
-    cld.on("error", (error) => {
-      console.log(`error: ${error.message}`);
-    });
-
-    cld.on("close", (code) => {
-      console.log(`cld cli end with code ${code}`);
-      stopSync(code);
-    });
-  }
-}
-
-function startSync() {
-  cliSyncRunning = true;
-  const regex = new RegExp("Sync (Now|On|Error)");
-  const label = document
-    .getElementById("myBtn")
-    .innerHTML.replace(regex, "Sync Run");
-  document.getElementById("myBtn").innerHTML = label;
-  document.getElementById("animateSvg").setAttribute("begin", "0s");
-}
-
-function stopSync(code) {
-  cliSyncRunning = false;
-  const myBtn = document.getElementById("myBtn");
-  const regex = new RegExp("Sync (Run|On|Now|Error)");
-  const label = myBtn.innerHTML.replace(
-    regex,
-    getSyncStatus(code)
-  );
-  myBtn.innerHTML = label;
-  if(code == 0) {
-    document.getElementById("mySvg").unpauseAnimations();
-  }
-  else {
-    document.getElementById("mySvg").pauseAnimations();
-    enableFolderSelection();
-  }
-}
-
-function getSyncStatus(code) {
-  if (code == 0) {
-    return "Sync On"; 
-  }
-  else if (code == 999) {
-    return "Sync Now"; 
-  }
-  else  { 
-    return "Sync Error"; 
-  }
-}
-
-// Disable the option to change folder setting shown in the UI while the sync is running
-function disableFolderSelection() {
-  document.getElementById("selectDirectory").disabled = true;
-  document.getElementById("selectDirectory").style.backgroundColor = "#90A0B3";
-  document.getElementById("cloudinaryPath").disabled = true;
-}
-
-// Enable the option to change folder setting shown in the UI while the sync is not running
-function enableFolderSelection() {
-  document.getElementById("selectDirectory").disabled = false;
-  document.getElementById("selectDirectory").style.backgroundColor = "#C6D1DB";
-  document.getElementById("cloudinaryPath").disabled = false;
-}
-
-// Declare the functions that will be used by the sunc window
-module.exports = {
-  startWatcher,
-  stopWatcher
 };
+
+const stopWatcher = () => {
+  if (watcher) {
+    watcher.close().then(() => console.log("watcher closed"));
+  }
+};
+
+const initialSync = (data) => {
+  const cldFolder = data.cldPath;
+  const localFolder = data.localPath;
+
+  const command = `cld sync --push --force "${localFolder}" "${cldFolder}"`;
+
+  const spawnOptions = {
+    env: {
+      ...process.env,
+      CLOUDINARY_URL: getCloudinaryUrl(data),
+    },
+    shell: true,
+  };
+
+  console.log("Running initial sync command:", command);
+
+  const child = spawn(command, [], spawnOptions);
+
+  child.stdout.on("data", (stdoutData) => {
+    const message = stdoutData.toString();
+    console.log(`initialSync stdout: ${message}`);
+    if (data.onStatusUpdate) data.onStatusUpdate(message);
+  });
+
+  child.stderr.on("data", (stderrData) => {
+    const message = stderrData.toString();
+    console.error(`initialSync stderr: ${message}`);
+    // The CLI sends progress updates to stderr, so we treat it as a normal message.
+    // Actual errors will be identified by the exit code.
+    if (data.onStatusUpdate) data.onStatusUpdate(message);
+  });
+
+
+  child.on("close", (code) => {
+    const message = `Initial sync finished with code ${code}.`;
+    console.log(message);
+    if (data.onStatusUpdate) data.onStatusUpdate(message, code !== 0);
+  });
+
+  child.on("error", (err) => {
+    const message = `Failed to start initial sync process.`;
+    console.error(message, err);
+    if (data.onStatusUpdate) data.onStatusUpdate(`${message} ${err}`, true);
+  });
+};
+
+const syncFile = (filePath, action, data) => {
+  const cldFolder = data.cldPath;
+  const file = path.parse(filePath);
+  const publicId = `${cldFolder}/${file.name}`;
+  let command = "";
+
+  if (action === "upload") {
+    // The individual upload command does not need --push
+    // Use --overwrite to avoid prompts if the file exists
+    command = `cld upload --overwrite "${filePath}" -f "${cldFolder}"`;
+  } else if (action === "destroy") {
+    // Use --force to avoid deletion confirmation prompts
+    command = `cld destroy --force "${publicId}"`;
+  } else {
+    return;
+  }
+  
+   const spawnOptions = {
+    env: {
+      ...process.env,
+      CLOUDINARY_URL: getCloudinaryUrl(data),
+    },
+    shell: true,
+  };
+
+  console.log("Running file sync command:", command);
+  const child = spawn(command, [], spawnOptions);
+
+  child.stdout.on("data", (stdoutData) => {
+    const message = stdoutData.toString();
+    console.log(`syncFile stdout for ${filePath}: ${message}`);
+    if (data.onStatusUpdate) data.onStatusUpdate(message);
+  });
+
+  child.stderr.on("data", (stderrData) => {
+    const message = stderrData.toString();
+    console.error(`syncFile stderr for ${filePath}: ${message}`);
+    if (data.onStatusUpdate) data.onStatusUpdate(message);
+  });
+
+  child.on("close", (code) => {
+    const message = `Sync action '${action}' for ${filePath} finished with code ${code}.`;
+    console.log(message);
+    if (data.onStatusUpdate) data.onStatusUpdate(message, code !== 0);
+  });
+
+  child.on("error", (err) => {
+    const message = `Failed to start syncFile process for ${filePath}.`;
+    console.error(message, err);
+    if (data.onStatusUpdate) data.onStatusUpdate(`${message} ${err}`, true);
+  });
+};
+
+module.exports = { startWatcher, stopWatcher };

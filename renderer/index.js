@@ -1,6 +1,10 @@
 const { electron, ipcRenderer } = require("electron");
-const Store = require("electron-store");
-const store = new Store();
+
+const store = {
+  get: (key) => ipcRenderer.invoke("electron-store-get", key),
+  set: (key, val) => ipcRenderer.invoke("electron-store-set", key, val),
+};
+
 const keytar = require("keytar");
 const os = require("os");
 const placeHolder = "***************************";
@@ -62,26 +66,26 @@ function saveConfigForm() {
 }
 
 
-function readFields() {
-  readApiKeys();
-  readUserConfig();
-  getAppName();
+async function readFields() {
+  await readApiKeys();
+  await readUserConfig();
+  await getAppName();
 }
 
 
-function readApiKeys() {
-  document.getElementById("cloudName").value = store.get("cloudName");
-  document.getElementById("apiKey").value = store.get("apiKey");
-  if (store.get("isApiSecretStored")) {
+async function readApiKeys() {
+  document.getElementById("cloudName").value = await store.get("cloudName");
+  document.getElementById("apiKey").value = await store.get("apiKey");
+  if (await store.get("isApiSecretStored")) {
     document.getElementById("apiSecret").value = placeHolder;
   }
 }
 
-function readUserConfig() {
-  document.getElementById("localFolderPath").value = store.get(
+async function readUserConfig() {
+  document.getElementById("localFolderPath").value = await store.get(
     "localFolderPath"
   );
-  document.getElementById("cloudinaryPath").value = store.get("cloudinaryPath");
+  document.getElementById("cloudinaryPath").value = await store.get("cloudinaryPath");
 }
 
 function setPassword(secret) {
@@ -91,34 +95,55 @@ function setPassword(secret) {
   }
 }
 
-function getLocalPath() {
-  return store.get("localFolderPath");
+// These helper functions are no longer needed for the start() function
+// but we leave them in case they are used elsewhere.
+async function getLocalPath() {
+  return await store.get("localFolderPath");
 }
 
-function getCldFolderPath() {
-  return store.get("cloudinaryPath");
+async function getCldFolderPath() {
+  return await store.get("cloudinaryPath");
 }
 
-function getApiKey() {
-  return store.get("apiKey");
+async function getApiKey() {
+  return await store.get("apiKey");
 }
 
-function getCldName() {
-  return store.get("cloudName");
+async function getCldName() {
+  return await store.get("cloudName");
 }
 
-function start() {
-  const apiSecret = keytar.getPassword(appName, keytarAccount);
-  apiSecret.then((result) => {
-    const data = {
-      localPath: getLocalPath(),
-      cldPath: getCldFolderPath(),
-      apiKey: getApiKey(),
-      apiSecret: result,
-      cldName: getCldName(),
-    };
-    watcher.startWatcher(data);
-  });
+function updateStatus(message, isError = false) {
+  const statusBox = document.getElementById("status-messages");
+  if (statusBox) {
+    const p = document.createElement("p");
+    p.textContent = message;
+    if (isError) {
+      p.classList.add("error");
+    }
+    statusBox.appendChild(p);
+    statusBox.scrollTop = statusBox.scrollHeight; // Auto-scroll to the latest message
+  }
 }
 
+async function start() {
+  // Await every value we need from storage *before* using it.
+  const apiSecret = await keytar.getPassword(appName, keytarAccount);
+  const localPath = await store.get("localFolderPath");
+  const cldPath = await store.get("cloudinaryPath");
+  const apiKey = await store.get("apiKey");
+  const cldName = await store.get("cloudName");
+
+  const data = {
+    localPath: localPath,
+    cldPath: cldPath,
+    apiKey: apiKey,
+    apiSecret: apiSecret,
+    cldName: cldName,
+    onStatusUpdate: updateStatus,
+  };
+  watcher.startWatcher(data);
+}
+
+// Run the initial setup
 readFields();

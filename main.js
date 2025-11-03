@@ -1,3 +1,6 @@
+const Store = require("electron-store");
+const store = new Store();
+
 const { app, Menu, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("path");
 
@@ -71,10 +74,11 @@ function createWindow() {
     resizable: false,
     webPreferences: {
       nodeIntegration: true,
-      enableRemoteModule: true
+      enableRemoteModule: true,
+      contextIsolation: false
     }, //      devTools: false
   });
-  //  win.webContents.openDevTools();
+    win.webContents.openDevTools();
   win.loadURL(`file://${__dirname}/index.html`);
   // On Mac only, on window close hide it and close it on quit
   win.on('close', (event) => {
@@ -109,4 +113,13 @@ ipcMain.handle("open-file-dialog", async (event) => {
 
 ipcMain.handle("app-name", (event) => {
   return app.getName();
+});
+
+
+ipcMain.handle("electron-store-get", (event, key) => {
+  return store.get(key);
+});
+
+ipcMain.handle("electron-store-set", (event, key, val) => {
+  store.set(key, val);
 });

@@ -443,6 +443,28 @@ input[type="submit"] {
   max-width: 460px;
 }
 
+.status-box {
+  background-color: var(--surface-alt);
+  border: 1px solid var(--secondary);
+  border-radius: 4px;
+  padding: 10px;
+  margin-bottom: 16px;
+  max-height: 100px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--contrast-low);
+}
+
+.status-box p {
+  margin: 0 0 5px;
+  padding: 0;
+  border-bottom: 1px solid var(--secondary);
+}
+
+.status-box p.error {
+  color: var(--error);
+  font-weight: bold;
+}
 
 .label,
 .label-align {
@@ -647,3 +669,5 @@ input[type="radio"]:checked + label .radio-icon:before {
 .md-btn-primary svg{fill: var(--surface);}
 
 .item.folder{padding-bottom: 20px; border-bottom: 1px solid var(--secondary);margin-bottom: 20px;}
+
+
